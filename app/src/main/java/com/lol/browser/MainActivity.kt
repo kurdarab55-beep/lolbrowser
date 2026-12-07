@@ -1,9 +1,14 @@
 package com.lol.browser
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -20,6 +25,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import java.io.ByteArrayInputStream
 
@@ -30,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recordingsListLayout: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var progressBar: ProgressBar
+    private lateinit var recordBtn: TextView
 
     private val googleUrl = "https://www.google.com"
     private var blockAdsEnabled = true
@@ -50,6 +57,34 @@ class MainActivity : AppCompatActivity() {
         "ads.youtube.com",
         "pagead2.googlesyndication.com"
     )
+
+    private val screenCaptureLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+                val intent = Intent(this, ScreenRecordService::class.java).apply {
+                    action = ScreenRecordService.ACTION_START
+                    putExtra(ScreenRecordService.EXTRA_RESULT_CODE, result.resultCode)
+                    putExtra(ScreenRecordService.EXTRA_DATA, result.data)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(intent)
+                } else {
+                    startService(intent)
+                }
+                isRecording = true
+                recordBtn.text = "Stop"
+                val currentSource = if (webView.visibility == View.VISIBLE) {
+                    webView.url ?: googleUrl
+                } else {
+                    "Home Screen"
+                }
+                recordings.add(0, "MP4 • $currentSource")
+                refreshRecordingsList()
+                Toast.makeText(this, "Screen recording started", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Permission cancelled", Toast.LENGTH_SHORT).show()
+            }
+        }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -323,7 +358,7 @@ class MainActivity : AppCompatActivity() {
             toggleDesktopMode()
         }
 
-        val recordBtn = TextView(this).apply {
+        recordBtn = TextView(this).apply {
             text = "Record"
             textSize = 12f
             setTextColor(textWhite)
@@ -340,20 +375,21 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 if (!isRecording) {
-                    isRecording = true
-                    text = "Stop"
-                    val currentSource = if (webView.visibility == View.VISIBLE) {
-                        webView.url ?: googleUrl
-                    } else {
-                        "Home Screen"
-                    }
-                    recordings.add(0, "Session • $currentSource")
-                    refreshRecordingsList()
-                    Toast.makeText(this@MainActivity, "Recording started", Toast.LENGTH_SHORT).show()
+                    val manager =
+                        getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
                 } else {
+                    val stopIntent = Intent(this@MainActivity, ScreenRecordService::class.java).apply {
+                        action = ScreenRecordService.ACTION_STOP
+                    }
+                    startService(stopIntent)
                     isRecording = false
                     text = "Record"
-                    Toast.makeText(this@MainActivity, "Saved to Recordings", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Saved to Movies/lolbrowser",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -420,7 +456,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val subHeader = TextView(this).apply {
-            text = "${recordings.size} recordings • Movies/Eye"
+            text = "${recordings.size} recordings • Movies/lolbrowser"
             textSize = 13f
             setTextColor(Color.parseColor("#B8A4A8"))
             setPadding(0, 0, 0, 24)
@@ -431,7 +467,7 @@ class MainActivity : AppCompatActivity() {
 
         if (recordings.isEmpty()) {
             val emptyCard = TextView(this).apply {
-                text = "No recordings yet. Tap Record to log a session."
+                text = "No recordings yet. Tap Record to capture screen as MP4."
                 textSize = 15f
                 setTextColor(Color.parseColor("#B8A4A8"))
                 setPadding(28, 28, 28, 28)
