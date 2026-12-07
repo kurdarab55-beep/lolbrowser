@@ -2,7 +2,10 @@ package com.lol.browser
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebChromeClient
@@ -10,94 +13,36 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
-    private lateinit var urlBar: EditText
+    private lateinit var homeOverlay: LinearLayout
+    private lateinit var searchInput: EditText
     private lateinit var progressBar: ProgressBar
-    private val homeUrl = "https://example.com"
+    private val googleUrl = "https://www.google.com"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val bgDark = Color.parseColor("#12090D")
+        val cardDark = Color.parseColor("#211218")
+        val borderGold = Color.parseColor("#6E4B32")
+        val accentRed = Color.parseColor("#C62828")
+        val textMuted = Color.parseColor("#B8A4A8")
+        val textWhite = Color.parseColor("#FFFFFF")
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgDark)
         }
-
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(8, 8, 8, 4)
-        }
-
-        val backBtn = Button(this).apply {
-            text = "←"
-            minWidth = 0
-            minimumWidth = 0
-            setOnClickListener {
-                if (webView.canGoBack()) webView.goBack()
-            }
-        }
-
-        val forwardBtn = Button(this).apply {
-            text = "→"
-            minWidth = 0
-            minimumWidth = 0
-            setOnClickListener {
-                if (webView.canGoForward()) webView.goForward()
-            }
-        }
-
-        val refreshBtn = Button(this).apply {
-            text = "↻"
-            minWidth = 0
-            minimumWidth = 0
-            setOnClickListener { webView.reload() }
-        }
-
-        urlBar = EditText(this).apply {
-            hint = "Search or enter URL"
-            setText(homeUrl)
-            imeOptions = EditorInfo.IME_ACTION_GO
-            isSingleLine = true
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        val goBtn = Button(this).apply {
-            text = "GO"
-            minWidth = 0
-            minimumWidth = 0
-            setOnClickListener { loadFromBar() }
-        }
-
-        val homeBtn = Button(this).apply {
-            text = "⌂"
-            minWidth = 0
-            minimumWidth = 0
-            setOnClickListener {
-                urlBar.setText(homeUrl)
-                webView.loadUrl(homeUrl)
-            }
-        }
-
-        urlBar.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
-                loadFromBar()
-                true
-            } else {
-                false
-            }
-        }
-
-        topBar.addView(backBtn)
-        topBar.addView(forwardBtn)
-        topBar.addView(refreshBtn)
-        topBar.addView(urlBar)
-        topBar.addView(goBtn)
-        topBar.addView(homeBtn)
 
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -105,24 +50,31 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                6
+            )
+        }
+
+        val contentContainer = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
             )
         }
 
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.loadWithOverviewMode = true
-            settings.useWideViewPort = true
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     super.onPageStarted(view, url, favicon)
-                    url?.let { urlBar.setText(it) }
+                    visibility = View.VISIBLE
+                    homeOverlay.visibility = View.GONE
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -136,20 +88,227 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            loadUrl(homeUrl)
         }
 
-        root.addView(topBar)
+        homeOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 32, 48, 32)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val eyeBadge = TextView(this).apply {
+            text = "◉"
+            textSize = 44f
+            setTextColor(accentRed)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 20
+            }
+        }
+
+        val titleText = TextView(this).apply {
+            text = "Browse the web"
+            textSize = 22f
+            setTextColor(textWhite)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 32
+            }
+        }
+
+        val searchBoxBg = GradientDrawable().apply {
+            setColor(cardDark)
+            cornerRadius = 60f
+            setStroke(3, borderGold)
+        }
+
+        val searchBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = searchBoxBg
+            setPadding(36, 18, 36, 18)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 28
+            }
+        }
+
+        val leftSearchIcon = TextView(this).apply {
+            text = "🔍"
+            textSize = 16f
+            setTextColor(textMuted)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                rightMargin = 20
+            }
+        }
+
+        searchInput = EditText(this).apply {
+            hint = "Search or enter address"
+            setHintTextColor(textMuted)
+            setTextColor(textWhite)
+            textSize = 16f
+            background = null
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_GO
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                    openQueryOrUrl(text.toString())
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+
+        val rightSearchIcon = TextView(this).apply {
+            text = "🔍"
+            textSize = 16f
+            setTextColor(textMuted)
+            setOnClickListener { openQueryOrUrl(searchInput.text.toString()) }
+        }
+
+        searchBox.addView(leftSearchIcon)
+        searchBox.addView(searchInput)
+        searchBox.addView(rightSearchIcon)
+
+        val openGoogleBtn = TextView(this).apply {
+            text = "Open Google"
+            textSize = 17f
+            setTextColor(Color.parseColor("#E6C7B2"))
+            gravity = Gravity.CENTER
+            setPadding(24, 16, 24, 16)
+            setOnClickListener { openUrl(googleUrl) }
+        }
+
+        homeOverlay.addView(eyeBadge)
+        homeOverlay.addView(titleText)
+        homeOverlay.addView(searchBox)
+        homeOverlay.addView(openGoogleBtn)
+
+        contentContainer.addView(webView)
+        contentContainer.addView(homeOverlay)
+
+        val bottomDockBg = GradientDrawable().apply {
+            setColor(cardDark)
+            cornerRadii = floatArrayOf(48f, 48f, 48f, 48f, 0f, 0f, 0f, 0f)
+            setStroke(2, borderGold)
+        }
+
+        val bottomDock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = bottomDockBg
+            setPadding(16, 14, 16, 22)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        fun makeDockButton(label: String, onClick: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 20f
+                setTextColor(textWhite)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { onClick() }
+            }
+        }
+
+        val backBtn = makeDockButton("←") {
+            if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
+                webView.goBack()
+            } else {
+                homeOverlay.visibility = View.VISIBLE
+                webView.visibility = View.GONE
+            }
+        }
+
+        val findBtn = makeDockButton("🔍") {
+            homeOverlay.visibility = View.VISIBLE
+            webView.visibility = View.GONE
+            searchInput.requestFocus()
+        }
+
+        val tabsBtn = makeDockButton("❐") {
+            homeOverlay.visibility = View.VISIBLE
+            webView.visibility = View.GONE
+        }
+
+        val recordBtn = TextView(this).apply {
+            text = "Record"
+            textSize = 12f
+            setTextColor(textWhite)
+            gravity = Gravity.CENTER or Gravity.BOTTOM
+            setPadding(0, 12, 0, 4)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(accentRed)
+                setStroke(5, Color.parseColor("#E57373"))
+            }
+            layoutParams = LinearLayout.LayoutParams(128, 128).apply {
+                leftMargin = 8
+                rightMargin = 8
+            }
+            setOnClickListener {
+                Toast.makeText(this@MainActivity, "Record mode ready", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val mediaBtn = makeDockButton("▷") {
+            openUrl("https://m.youtube.com")
+        }
+
+        val lensBtn = makeDockButton("⛶") {
+            openUrl(googleUrl)
+        }
+
+        val settingsBtn = makeDockButton("⚙") {
+            webView.reload()
+            Toast.makeText(this, "Reloaded", Toast.LENGTH_SHORT).show()
+        }
+
+        bottomDock.addView(backBtn)
+        bottomDock.addView(findBtn)
+        bottomDock.addView(tabsBtn)
+        bottomDock.addView(recordBtn)
+        bottomDock.addView(mediaBtn)
+        bottomDock.addView(lensBtn)
+        bottomDock.addView(settingsBtn)
+
         root.addView(progressBar)
-        root.addView(webView)
+        root.addView(contentContainer)
+        root.addView(bottomDock)
         setContentView(root)
     }
 
-    private fun loadFromBar() {
-        var input = urlBar.text.toString().trim()
+    private fun openQueryOrUrl(raw: String) {
+        val input = raw.trim()
         if (input.isEmpty()) return
-        val looksLikeUrl = !input.contains(" ") && (input.contains(".") || input.startsWith("http://") || input.startsWith("https://"))
-        val targetUrl = if (looksLikeUrl) {
+        val looksLikeUrl = !input.contains(" ") &&
+            (input.contains(".") || input.startsWith("http://") || input.startsWith("https://"))
+        val target = if (looksLikeUrl) {
             if (!input.startsWith("http://") && !input.startsWith("https://")) {
                 "https://$input"
             } else {
@@ -158,14 +317,22 @@ class MainActivity : AppCompatActivity() {
         } else {
             "https://www.google.com/search?q=${android.net.Uri.encode(input)}"
         }
-        urlBar.setText(targetUrl)
-        webView.loadUrl(targetUrl)
+        openUrl(target)
+    }
+
+    private fun openUrl(url: String) {
+        homeOverlay.visibility = View.GONE
+        webView.visibility = View.VISIBLE
+        webView.loadUrl(url)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (webView.canGoBack()) {
+        if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
             webView.goBack()
+        } else if (webView.visibility == View.VISIBLE) {
+            webView.visibility = View.GONE
+            homeOverlay.visibility = View.VISIBLE
         } else {
             @Suppress("DEPRECATION")
             super.onBackPressed()
