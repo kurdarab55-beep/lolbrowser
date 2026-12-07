@@ -9,24 +9,47 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import java.io.ByteArrayInputStream
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var homeOverlay: LinearLayout
+    private lateinit var recordingsView: ScrollView
+    private lateinit var recordingsListLayout: LinearLayout
     private lateinit var searchInput: EditText
     private lateinit var progressBar: ProgressBar
+
     private val googleUrl = "https://www.google.com"
+    private var blockAdsEnabled = true
+    private var desktopModeEnabled = false
+    private var isRecording = false
+    private val recordings = mutableListOf<String>()
+
+    private val mobileUserAgent =
+        "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+    private val desktopUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+    private val adDomains = listOf(
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "adservice.google.com",
+        "ads.youtube.com",
+        "pagead2.googlesyndication.com"
+    )
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +88,8 @@ class MainActivity : AppCompatActivity() {
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.userAgentString = mobileUserAgent
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -75,6 +100,24 @@ class MainActivity : AppCompatActivity() {
                     super.onPageStarted(view, url, favicon)
                     visibility = View.VISIBLE
                     homeOverlay.visibility = View.GONE
+                    recordingsView.visibility = View.GONE
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    if (blockAdsEnabled) {
+                        val host = request?.url?.host?.lowercase() ?: ""
+                        if (adDomains.any { host.contains(it) }) {
+                            return WebResourceResponse(
+                                "text/plain",
+                                "utf-8",
+                                ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
+                    }
+                    return super.shouldInterceptRequest(view, request)
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -102,7 +145,7 @@ class MainActivity : AppCompatActivity() {
 
         val eyeBadge = TextView(this).apply {
             text = "◉"
-            textSize = 44f
+            textSize = 46f
             setTextColor(accentRed)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -205,8 +248,29 @@ class MainActivity : AppCompatActivity() {
         homeOverlay.addView(searchBox)
         homeOverlay.addView(openGoogleBtn)
 
+        recordingsView = ScrollView(this).apply {
+            setBackgroundColor(bgDark)
+            setPadding(32, 32, 32, 32)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        recordingsListLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        recordingsView.addView(recordingsListLayout)
+        refreshRecordingsList()
+
         contentContainer.addView(webView)
         contentContainer.addView(homeOverlay)
+        contentContainer.addView(recordingsView)
 
         val bottomDockBg = GradientDrawable().apply {
             setColor(cardDark)
@@ -237,7 +301,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         val backBtn = makeDockButton("←") {
-            if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
+            if (recordingsView.visibility == View.VISIBLE) {
+                recordingsView.visibility = View.GONE
+                homeOverlay.visibility = View.VISIBLE
+            } else if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
                 webView.goBack()
             } else {
                 homeOverlay.visibility = View.VISIBLE
@@ -246,14 +313,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         val findBtn = makeDockButton("🔍") {
-            homeOverlay.visibility = View.VISIBLE
+            recordingsView.visibility = View.GONE
             webView.visibility = View.GONE
+            homeOverlay.visibility = View.VISIBLE
             searchInput.requestFocus()
         }
 
         val tabsBtn = makeDockButton("❐") {
-            homeOverlay.visibility = View.VISIBLE
-            webView.visibility = View.GONE
+            toggleDesktopMode()
         }
 
         val recordBtn = TextView(this).apply {
@@ -272,21 +339,46 @@ class MainActivity : AppCompatActivity() {
                 rightMargin = 8
             }
             setOnClickListener {
-                Toast.makeText(this@MainActivity, "Record mode ready", Toast.LENGTH_SHORT).show()
+                if (!isRecording) {
+                    isRecording = true
+                    text = "Stop"
+                    val currentSource = if (webView.visibility == View.VISIBLE) {
+                        webView.url ?: googleUrl
+                    } else {
+                        "Home Screen"
+                    }
+                    recordings.add(0, "Session • $currentSource")
+                    refreshRecordingsList()
+                    Toast.makeText(this@MainActivity, "Recording started", Toast.LENGTH_SHORT).show()
+                } else {
+                    isRecording = false
+                    text = "Record"
+                    Toast.makeText(this@MainActivity, "Saved to Recordings", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
         val mediaBtn = makeDockButton("▷") {
-            openUrl("https://m.youtube.com")
+            homeOverlay.visibility = View.GONE
+            webView.visibility = View.GONE
+            recordingsView.visibility = View.VISIBLE
+            refreshRecordingsList()
         }
 
-        val lensBtn = makeDockButton("⛶") {
-            openUrl(googleUrl)
+        val lensBtn = makeDockButton("🛡") {
+            blockAdsEnabled = !blockAdsEnabled
+            val stateLabel = if (blockAdsEnabled) "Block ads: ON" else "Block ads: OFF"
+            Toast.makeText(this, stateLabel, Toast.LENGTH_SHORT).show()
+            if (webView.visibility == View.VISIBLE) webView.reload()
         }
 
-        val settingsBtn = makeDockButton("⚙") {
-            webView.reload()
-            Toast.makeText(this, "Reloaded", Toast.LENGTH_SHORT).show()
+        val settingsBtn = makeDockButton("↻") {
+            if (webView.visibility == View.VISIBLE) {
+                webView.reload()
+                Toast.makeText(this, "Reloaded", Toast.LENGTH_SHORT).show()
+            } else {
+                openUrl(googleUrl)
+            }
         }
 
         bottomDock.addView(backBtn)
@@ -301,6 +393,77 @@ class MainActivity : AppCompatActivity() {
         root.addView(contentContainer)
         root.addView(bottomDock)
         setContentView(root)
+    }
+
+    private fun toggleDesktopMode() {
+        desktopModeEnabled = !desktopModeEnabled
+        webView.settings.userAgentString = if (desktopModeEnabled) {
+            desktopUserAgent
+        } else {
+            mobileUserAgent
+        }
+        val msg = if (desktopModeEnabled) "Desktop site: ON" else "Desktop site: OFF"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        if (webView.visibility == View.VISIBLE) {
+            webView.reload()
+        }
+    }
+
+    private fun refreshRecordingsList() {
+        recordingsListLayout.removeAllViews()
+
+        val header = TextView(this).apply {
+            text = "Recordings"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 12)
+        }
+
+        val subHeader = TextView(this).apply {
+            text = "${recordings.size} recordings • Movies/Eye"
+            textSize = 13f
+            setTextColor(Color.parseColor("#B8A4A8"))
+            setPadding(0, 0, 0, 24)
+        }
+
+        recordingsListLayout.addView(header)
+        recordingsListLayout.addView(subHeader)
+
+        if (recordings.isEmpty()) {
+            val emptyCard = TextView(this).apply {
+                text = "No recordings yet. Tap Record to log a session."
+                textSize = 15f
+                setTextColor(Color.parseColor("#B8A4A8"))
+                setPadding(28, 28, 28, 28)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#211218"))
+                    cornerRadius = 28f
+                    setStroke(2, Color.parseColor("#6E4B32"))
+                }
+            }
+            recordingsListLayout.addView(emptyCard)
+        } else {
+            recordings.forEach { item ->
+                val card = TextView(this).apply {
+                    text = item
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    setPadding(28, 24, 28, 24)
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#211218"))
+                        cornerRadius = 28f
+                        setStroke(2, Color.parseColor("#6E4B32"))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        bottomMargin = 16
+                    }
+                }
+                recordingsListLayout.addView(card)
+            }
+        }
     }
 
     private fun openQueryOrUrl(raw: String) {
@@ -322,13 +485,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun openUrl(url: String) {
         homeOverlay.visibility = View.GONE
+        recordingsView.visibility = View.GONE
         webView.visibility = View.VISIBLE
         webView.loadUrl(url)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
+        if (recordingsView.visibility == View.VISIBLE) {
+            recordingsView.visibility = View.GONE
+            homeOverlay.visibility = View.VISIBLE
+        } else if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
             webView.goBack()
         } else if (webView.visibility == View.VISIBLE) {
             webView.visibility = View.GONE
